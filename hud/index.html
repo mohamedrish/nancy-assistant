@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* forced-color-adjust keeps the HUD's own colors if Windows contrast themes are on */
+  :root { --c: 53, 214, 255; forced-color-adjust: none; }
+  * { forced-color-adjust: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: 'Bahnschrift', 'Segoe UI', sans-serif;
+    color: rgb(var(--c));
+    user-select: none; cursor: default;
+    /* no backing behind the HUD, so a dark outline keeps text readable on light wallpapers */
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.6);
+  }
+  #stage { position: absolute; left: 0; top: 0; width: 920px; height: 540px; transform-origin: 0 0; }
+  #rings, #core { position: absolute; left: 0; top: 0; }
+  #core { left: 350px; top: 140px; width: 220px; height: 220px; }
+
+  /* ---------- side panels ---------- */
+  .panel {
+    position: absolute; top: 96px; width: 212px; height: 318px;
+    background: transparent;
+    border: 1px solid rgba(var(--c), 0.35);
+    clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+    box-sizing: border-box; padding: 14px 16px;
+    opacity: 0;
+  }
+  #left  { left: 10px; }
+  #right { right: 10px; clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px); }
+  .booted #left  { animation: slide-l 0.7s 0.25s cubic-bezier(.2,.8,.2,1) forwards; }
+  .booted #right { animation: slide-r 0.7s 0.25s cubic-bezier(.2,.8,.2,1) forwards; }
+  @keyframes slide-l { from { opacity: 0; transform: translateX(46px); } to { opacity: 1; transform: none; } }
+  @keyframes slide-r { from { opacity: 0; transform: translateX(-46px); } to { opacity: 1; transform: none; } }
+
+  .panel::before {            /* bright accent bar on the outer edge */
+    content: ''; position: absolute; top: 26px; bottom: 26px; width: 3px;
+    background: rgb(var(--c)); box-shadow: 0 0 10px rgb(var(--c));
+  }
+  #left::before { left: 0; }  #right::before { right: 0; }
+
+  .head {
+    font-size: 10px; letter-spacing: 3px; color: rgba(var(--c), 0.75);
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 6px; margin-bottom: 10px;
+    border-bottom: 1px solid rgba(var(--c), 0.3);
+  }
+  .head i { width: 6px; height: 6px; background: rgb(var(--c)); box-shadow: 0 0 8px rgb(var(--c)); animation: blink 1.6s infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+
+  #name { font-size: 30px; font-weight: 600; letter-spacing: 9px; color: #eafcff; text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(var(--c), 0.9); line-height: 1; }
+  #tag  { font-size: 9px; letter-spacing: 2.5px; color: rgba(var(--c), 0.7); margin: 6px 0 14px; }
+  #clock { font-size: 34px; font-weight: 300; letter-spacing: 2px; color: #eafcff; line-height: 1; font-variant-numeric: tabular-nums; }
+  #clock small { font-size: 16px; color: rgba(var(--c), 0.8); }
+  #date { font-size: 10px; letter-spacing: 2.5px; color: rgba(var(--c), 0.7); margin: 5px 0 16px; }
+
+  .meter { margin-bottom: 9px; }
+  .meter .row { display: flex; justify-content: space-between; font-size: 9px; letter-spacing: 2px; color: rgba(var(--c), 0.8); margin-bottom: 3px; }
+  .meter .row b { color: #eafcff; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .track { height: 5px; background: rgba(var(--c), 0.12); position: relative; overflow: hidden; }
+  .track span { -webkit-mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px); mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px); position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgb(var(--c)); box-shadow: 0 0 8px rgb(var(--c)); transition: width 0.8s ease; }
+  
+  .kv { font-size: 9px; letter-spacing: 1.8px; color: rgba(var(--c), 0.65); display: flex; justify-content: space-between; margin-top: 5px; }
+  .kv b { color: rgba(234, 252, 255, 0.9); font-weight: 400; }
+
+  /* ---------- conversation log ---------- */
+  #log { height: 258px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; }
+  .line { font-size: 12px; line-height: 1.35; color: rgba(234, 252, 255, 0.92); overflow-wrap: anywhere; font-family: 'Segoe UI', sans-serif; }
+  .line .who { display: block; font-family: 'Bahnschrift', sans-serif; font-size: 8.5px; letter-spacing: 2.5px; color: rgba(var(--c), 0.8); margin-bottom: 1px; }
+  .line.you { color: rgba(234, 252, 255, 0.62); }
+  .line.card { font-size: 11px; line-height: 1.4; max-height: 200px; overflow-y: auto; padding: 6px 8px;
+                border-left: 2px solid rgba(var(--c), 0.6); background: rgba(var(--c), 0.06); flex-shrink: 0; }
+  .line.card::-webkit-scrollbar { width: 4px; }
+  .line.pic { flex-shrink: 0; }
+  .line.pic img { display: block; max-width: 100%; max-height: 130px; border: 1px solid rgba(var(--c), 0.6);
+                  box-shadow: 0 0 12px rgba(var(--c), 0.35); }
+  .line.card::-webkit-scrollbar-thumb { background: rgba(var(--c), 0.5); }
+  .line span[dir] { white-space: pre-line; }
+  .silent .line.nancy { font-size: 13px; }
+  .line.old { opacity: 0.45; }
+  #empty { font-size: 10px; letter-spacing: 2px; color: rgba(var(--c), 0.45); }
+
+  /* ---------- status plate ---------- */
+  #plate {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    min-width: 230px; text-align: center; padding: 7px 26px 6px;
+    font-size: 13px; letter-spacing: 7px; text-indent: 7px; color: #eafcff;
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 0 10px rgb(var(--c));
+    background: transparent;
+    border-top: 1px solid rgba(var(--c), 0.8); border-bottom: 1px solid rgba(var(--c), 0.8);
+    clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+  }
+
+  /* ---------- confirmation alert ---------- */
+  #caption {
+    position: absolute; left: 50%; top: 300px; transform: translateX(-50%);
+    width: 330px; box-sizing: border-box; padding: 10px 14px 12px;
+    background: rgba(24, 4, 8, 0.93);
+    border: 1px solid rgb(var(--c)); box-shadow: 0 0 22px rgba(var(--c), 0.55);
+    display: none; text-align: center;
+  }
+  #caption .t { font-size: 9px; letter-spacing: 3px; color: rgb(var(--c)); margin-bottom: 6px; animation: blink 1s infinite; }
+  #caption .q { font-family: 'Segoe UI', sans-serif; font-size: 13px; line-height: 1.35; color: #fff; overflow-wrap: anywhere; white-space: pre-line; }
+
+  /* corner brackets */
+  .corner { position: absolute; width: 26px; height: 26px; border: 2px solid rgba(var(--c), 0.8); opacity: 0; }
+  .booted .corner { animation: fade 0.5s 0.5s forwards; }
+  @keyframes fade { to { opacity: 1; } }
+  #c1 { left: 2px; top: 2px; border-right: 0; border-bottom: 0; }
+  #c2 { right: 2px; top: 2px; border-left: 0; border-bottom: 0; }
+  #c3 { left: 2px; bottom: 2px; border-right: 0; border-top: 0; }
+  #c4 { right: 2px; bottom: 2px; border-left: 0; border-top: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="rings"></canvas>
+  <canvas id="core"></canvas>
+
+  <div class="panel" id="left">
+    <div class="head"><span>SYSTEM</span><i></i></div>
+    <div id="name">NANCY</div>
+    <div id="tag">PERSONAL ASSISTANT · ONLINE</div>
+    <div id="clock">00:00<small>:00</small></div>
+    <div id="date">—</div>
+    <div class="meter"><div class="row"><span>CPU</span><b id="v-cpu">--</b></div><div class="track"><span id="m-cpu"></span></div></div>
+    <div class="meter"><div class="row"><span>MEMORY</span><b id="v-mem">--</b></div><div class="track"><span id="m-mem"></span></div></div>
+    <div class="meter"><div class="row"><span>POWER</span><b id="v-bat">--</b></div><div class="track"><span id="m-bat"></span></div></div>
+    <div class="kv"><span>MODE</span><b id="mode">VOICE</b></div>
+    <div class="kv"><span>CORE</span><b>LOCAL · PRIVATE</b></div>
+    <div class="kv"><span>LANG</span><b>EN · AR</b></div>
+  </div>
+
+  <div class="panel" id="right">
+    <div class="head"><span>COMM LOG</span><i></i></div>
+    <div id="log"><div id="empty">AWAITING INPUT</div></div>
+  </div>
+
+  <div id="caption"><div class="t">CONFIRMATION REQUIRED</div><div class="q" dir="auto"></div></div>
+  <div id="plate">STANDBY</div>
+
+  <div class="corner" id="c1"></div><div class="corner" id="c2"></div>
+  <div class="corner" id="c3"></div><div class="corner" id="c4"></div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script>
+  const W = 920, H = 540, CX = 460, CY = 250;
+  const TAU = Math.PI * 2;
+
+  const COLORS = {
+    idle: [53, 214, 255], listening: [70, 255, 205], thinking: [255, 184, 64],
+    speaking: [53, 214, 255], confirm: [255, 86, 110],
+  };
+  const LABELS = {
+    idle: 'STANDBY', listening: 'LISTENING', thinking: 'PROCESSING',
+    speaking: 'SPEAKING', confirm: 'SAY YES OR NO',
+  };
+
+  let state = 'idle';
+  let color = COLORS.idle.slice();
+  let amp = 0, ampTarget = 0;      // live audio level, 0..1
+  let boot = 0;                    // 0..1 opening animation
+  let t = 0, last = performance.now();
+
+  // ---------- 3D core ----------
+  const coreCanvas = document.getElementById('core');
+  let renderer = null, scene, camera, points, shell, gyro = [], pointMat, shellMat, gyroMat;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: coreCanvas, alpha: true, antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(220, 220, false);
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.z = 5.2;
+
+    // particle sphere
+    const N = 1100, pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+      pos[i * 3] = Math.cos(a) * r * 1.25; pos[i * 3 + 1] = y * 1.25; pos[i * 3 + 2] = Math.sin(a) * r * 1.25;
+    }
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    pointMat = new THREE.PointsMaterial({ size: 0.045, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    points = new THREE.Points(pg, pointMat);
+    scene.add(points);
+
+    // faint wireframe shell inside
+    shellMat = new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: 0.28 });
+    shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.78, 1), shellMat);
+    scene.add(shell);
+
+    // gyroscope rings
+    gyroMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.75 });
+    [1.5, 1.62, 1.74].forEach((r, i) => {
+      const pts = [];
+      for (let k = 0; k <= 96; k++) pts.push(new THREE.Vector3(Math.cos(k / 96 * TAU) * r, Math.sin(k / 96 * TAU) * r, 0));
+      const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), gyroMat);
+      ring.rotation.x = 0.6 + i * 0.9; ring.rotation.y = i * 1.1;
+      gyro.push(ring); scene.add(ring);
+    });
+  } catch (e) { renderer = null; }
+
+  // ---------- 2D rings ----------
+  const cv = document.getElementById('rings');
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const BARS = 96, bars = new Float32Array(BARS);
+  const rgba = (a) => `rgba(${color[0] | 0},${color[1] | 0},${color[2] | 0},${a})`;
+  const ease = (x) => 1 - Math.pow(1 - x, 3);
+  const rand = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+  function arc(r, a0, a1, w, alpha) {
+    if (r <= 0) return;          // rings start at zero size during the opening animation
+    ctx.beginPath(); ctx.arc(CX, CY, r, a0, a1);
+    ctx.lineWidth = w; ctx.strokeStyle = rgba(alpha); ctx.stroke();
+  }
+
+  function draw(now) {
+    requestAnimationFrame(draw);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+    boot = Math.min(1, boot + dt / 1.1);
+    const target = COLORS[state] || COLORS.idle;
+    for (let i = 0; i < 3; i++) color[i] += (target[i] - color[i]) * 0.12;
+    amp += (ampTarget - amp) * 0.3; ampTarget *= 0.9;
+
+    const speed = state === 'thinking' ? 3.2 : (state === 'idle' ? 0.6 : 1.3);
+    const e = ease(boot), e2 = ease(Math.max(0, boot * 1.4 - 0.4));
+
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.shadowColor = rgba(0.9); ctx.shadowBlur = 8; ctx.lineCap = 'butt';
+
+    // outer tick ring
+    const R1 = 214 * e, rot1 = t * 0.05 * speed;
+    ctx.beginPath();
+    for (let i = 0; i < 180; i++) {
+      const a = rot1 + i / 180 * TAU, len = i % 15 === 0 ? 11 : (i % 5 === 0 ? 7 : 3.5);
+      ctx.moveTo(CX + Math.cos(a) * R1, CY + Math.sin(a) * R1);
+      ctx.lineTo(CX + Math.cos(a) * (R1 - len), CY + Math.sin(a) * (R1 - len));
+    }
+    ctx.lineWidth = 1; ctx.strokeStyle = rgba(0.7); ctx.stroke();
+    arc(R1 + 3, 0, TAU, 1, 0.35);
+
+    // heavy segmented ring, counter-rotating
+    const R2 = 194 * e, rot2 = -t * 0.22 * speed;
+    for (let i = 0; i < 3; i++) {
+      const a = rot2 + i * TAU / 3;
+      arc(R2, a, a + 1.45, 7, 0.9);
+      arc(R2, a + 1.52, a + 1.6, 7, 0.45);
+      arc(R2, a + 1.66, a + 1.7, 7, 0.25);
+    }
+    arc(R2 - 8, 0, TAU, 1, 0.3);
+
+    // thin dashed ring with travelling markers
+    const R3 = 174 * e2, rot3 = t * 0.4 * speed;
+    ctx.setLineDash([2, 7]); arc(R3, rot3, rot3 + TAU, 1.2, 0.7); ctx.setLineDash([]);
+    for (let i = 0; i < 4; i++) {
+      const a = rot3 * 1.5 + i * TAU / 4;
+      arc(R3, a, a + 0.16, 4, 1);
+    }
+
+    // block ring: a chaser when thinking, a slow breath otherwise
+    const R4 = 158 * e2, SEG = 72, head = Math.floor(t * 30) % SEG;
+    for (let i = 0; i < SEG; i++) {
+      let a;
+      if (state === 'thinking') { const d = (head - i + SEG) % SEG; a = d < 20 ? 1 - d / 20 : 0.1; }
+      else a = 0.18 + 0.3 * (0.5 + 0.5 * Math.sin(t * 1.5 + i * 0.35)) + amp * 0.5 * rand(i, Math.floor(t * 12));
+      const a0 = -Math.PI / 2 + i / SEG * TAU;
+      arc(R4, a0 + 0.012, a0 + TAU / SEG - 0.012, 5, Math.min(1, a));
+    }
+
+    // radial spectrum
+    const R5 = 118 * e2, k = Math.floor(t * 16);
+    ctx.beginPath();
+    for (let i = 0; i < BARS; i++) {
+      const j = i < BARS / 2 ? i : BARS - 1 - i;        // mirror left/right
+      let v;
+      if (state === 'speaking' || state === 'listening' || state === 'confirm')
+        v = 0.06 + amp * (0.35 + 0.65 * rand(j, k)) + 0.05 * Math.sin(t * 3 + j * 0.4);
+      else if (state === 'thinking') v = 0.12 + 0.22 * (0.5 + 0.5 * Math.sin(t * 9 - j * 0.45));
+      else v = 0.05 + 0.04 * Math.sin(t * 1.4 + j * 0.5);
+      bars[i] += (v - bars[i]) * 0.35;
+      const a = -Math.PI / 2 + (i + 0.5) / BARS * TAU, len = 3 + bars[i] * 34;
+      ctx.moveTo(CX + Math.cos(a) * R5, CY + Math.sin(a) * R5);
+      ctx.lineTo(CX + Math.cos(a) * (R5 + len), CY + Math.sin(a) * (R5 + len));
+    }
+    ctx.lineWidth = 2.2; ctx.strokeStyle = rgba(0.95); ctx.stroke();
+
+    // inner rings around the core
+    arc(R5 - 5, 0, TAU, 1.5, 0.85);
+    const rot5 = -t * 0.9 * speed;
+    arc(R5 - 13, rot5, rot5 + 1.9, 3, 0.8);
+    arc(R5 - 13, rot5 + Math.PI, rot5 + Math.PI + 1.9, 3, 0.8);
+
+    // radar sweep while thinking
+    if (state === 'thinking') {
+      const a = t * 4;
+      for (let i = 0; i < 24; i++) arc(R3 - 8, a - i * 0.045, a - i * 0.045 + 0.05, 14, 0.32 * (1 - i / 24));
+    }
+
+    // compass marks
+    ctx.shadowBlur = 0;
+    ctx.font = '9px Bahnschrift, Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = rgba(0.75 * e2);
+    [['000', -90], ['090', 0], ['180', 90], ['270', 180]].forEach(([label, deg]) => {
+      const a = deg * Math.PI / 180;
+      ctx.fillText(label, CX + Math.cos(a) * 229, CY + Math.sin(a) * 229);
+    });
+
+    // 3D core
+    if (renderer) {
+      const c = new THREE.Color(color[0] / 255, color[1] / 255, color[2] / 255);
+      pointMat.color = c; shellMat.color = c; gyroMat.color = c;
+      const s = e2 * (1 + amp * 0.22 + 0.025 * Math.sin(t * 2));
+      points.scale.setScalar(s); shell.scale.setScalar(s * (1 + amp * 0.3));
+      points.rotation.y += dt * 0.5 * speed; points.rotation.x = Math.sin(t * 0.3) * 0.3;
+      shell.rotation.y -= dt * 0.9 * speed; shell.rotation.x += dt * 0.4 * speed;
+      gyro.forEach((ring, i) => {
+        ring.scale.setScalar(e2);
+        ring.rotation.x += dt * (0.5 + i * 0.25) * speed; ring.rotation.y += dt * (0.35 + i * 0.2) * speed;
+      });
+      renderer.render(scene, camera);
+    }
+  }
+  requestAnimationFrame(draw);
+
+  // ---------- fit the 920x540 design to the window ----------
+  function fit() {
+    const k = Math.min(window.innerWidth / W, window.innerHeight / H);
+    const stage = document.getElementById('stage');
+    stage.style.transform = `translate(${(window.innerWidth - W * k) / 2}px, ${(window.innerHeight - H * k) / 2}px) scale(${k})`;
+  }
+  fit(); window.addEventListener('resize', fit);
+
+  // ---------- clock ----------
+  const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const p2 = (n) => String(n).padStart(2, '0');
+  function tick() {
+    const d = new Date();
+    document.getElementById('clock').innerHTML = `${p2(d.getHours())}:${p2(d.getMinutes())}<small>:${p2(d.getSeconds())}</small>`;
+    document.getElementById('date').textContent = `${DAYS[d.getDay()]} · ${p2(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  }
+  tick(); setInterval(tick, 1000);
+
+  // ---------- API driven from Python ----------
+  const plate = document.getElementById('plate');
+  const captionEl = document.getElementById('caption');
+  const logEl = document.getElementById('log');
+
+  function setState(s) {
+    state = s;
+    plate.textContent = LABELS[s] || s.toUpperCase();
+    document.documentElement.style.setProperty('--c', (COLORS[s] || COLORS.idle).join(', '));
+    if (s !== 'speaking' && s !== 'listening' && s !== 'confirm') ampTarget = 0;
+  }
+
+  function setAmplitude(level) { ampTarget = Math.max(ampTarget, Math.min(1, level)); }
+
+  function setCaption(text) {
+    captionEl.querySelector('.q').textContent = text || '';
+    captionEl.style.display = text ? 'block' : 'none';
+  }
+
+  function setStats(s) {
+    const set = (id, v, label) => {
+      document.getElementById('m-' + id).style.width = (v == null ? 0 : v) + '%';
+      document.getElementById('v-' + id).textContent = label;
+    };
+    set('cpu', s.cpu, Math.round(s.cpu) + '%');
+    set('mem', s.mem, Math.round(s.mem) + '%');
+    if (s.bat == null) set('bat', 100, 'AC');
+    else set('bat', s.bat, Math.round(s.bat) + '%' + (s.plugged ? ' ⚡' : ''));
+  }
+
+  let typing = null;
+  function addLine(who, text) {
+    const empty = document.getElementById('empty'); if (empty) empty.remove();
+    if (who === 'panel') {
+      // A list or email from a tool: shown at once, in full, scrollable.
+      if (typing) { clearInterval(typing.timer); typing.body.textContent = typing.text; typing = null; }
+      logEl.querySelectorAll('.line.card').forEach(l => l.remove());
+      const panel = document.createElement('div'); panel.className = 'line card';
+      const body = document.createElement('span'); body.dir = 'auto'; body.textContent = text;
+      panel.append(body); logEl.appendChild(panel); trimLog();
+      return;
+    }
+    logEl.querySelectorAll('.line').forEach(l => l.classList.add('old'));
+    const line = document.createElement('div');
+    line.className = 'line ' + (who === 'you' ? 'you' : 'nancy');
+    const tag = document.createElement('span'); tag.className = 'who'; tag.textContent = who === 'you' ? 'YOU' : 'NANCY';
+    const body = document.createElement('span'); body.dir = 'auto';
+    line.append(tag, body); logEl.appendChild(line);
+    while (logEl.children.length > 8) logEl.firstChild.remove();
+    // type the text out
+    if (typing) { clearInterval(typing.timer); typing.body.textContent = typing.text; }
+    trimLog();
+    const chars = Array.from(text); let i = 0;
+    const step = Math.max(1, Math.ceil(chars.length / 60));
+    typing = { body, text, timer: setInterval(() => {
+      i += step; body.textContent = chars.slice(0, i).join(''); trimLog();
+      if (i >= chars.length) { clearInterval(typing.timer); typing = null; }
+    }, 18) };
+  }
+
+  // Keep the newest line fully visible: drop the oldest lines while the log overflows.
+  function trimLog() {
+    const lines = logEl.querySelectorAll('.line');
+    for (let i = 0; i < lines.length - 1 && logEl.scrollHeight > logEl.clientHeight; i++) lines[i].remove();
+  }
+
+  function addImage(url) {
+    const empty = document.getElementById('empty'); if (empty) empty.remove();
+    logEl.querySelectorAll('.line.pic').forEach(l => l.remove());
+    const line = document.createElement('div'); line.className = 'line pic';
+    const img = document.createElement('img'); img.src = url; img.onload = trimLog;
+    line.appendChild(img); logEl.appendChild(line); trimLog();
+  }
+
+  function setMode(m) {
+    const el = document.getElementById('mode');
+    el.textContent = m === 'silent' ? 'SILENT · TEXT ONLY' : 'VOICE';
+    document.body.classList.toggle('silent', m === 'silent');
+  }
+
+  function clearLog() {
+    if (typing) { clearInterval(typing.timer); typing = null; }
+    logEl.innerHTML = '<div id="empty">AWAITING INPUT</div>';
+  }
+
+  function onShow() {       // replay the opening animation
+    boot = 0;
+    document.body.classList.remove('booted'); void document.body.offsetWidth;
+    document.body.classList.add('booted');
+  }
+  onShow();
+
+  Object.assign(window, { setState, setAmplitude, setCaption, setStats, addLine, clearLog, onShow, setMode, addImage });
+</script>
+</body>
+</html>

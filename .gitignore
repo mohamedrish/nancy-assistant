@@ -1,0 +1,10 @@
+.env
+contacts.json
+__pycache__/
+*.pyc
+.venv/
+logs/
+state/
+
+# Piper voice models are ~63 MB each; download them (see README "Voice files")
+assets/*.onnx
